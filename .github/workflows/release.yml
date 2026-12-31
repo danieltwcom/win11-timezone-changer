@@ -2,8 +2,13 @@ name: Build & Release
 
 on:
   push:
+    branches:
+      - main
     tags:
-      - 'v*'          # e.g. v1.2.0, v1.3.0-beta
+      - 'v*'          # e.g. v1.3.0, v1.4.0-beta
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:  # manual test build (uploads an artifact, no release)
 
 permissions:
@@ -27,15 +32,23 @@ jobs:
 
       - name: Build TimeZoneChanger.exe
         shell: powershell   # Windows PowerShell 5.1 (System.Drawing for the icon generator)
-        run: .\build.ps1 -Version "${{ steps.ver.outputs.version }}"
+        env:
+          BUILD_VERSION: ${{ steps.ver.outputs.version }}
+        run: .\build.ps1 -Version $env:BUILD_VERSION
 
-      - name: Create checksum
+      - name: Verify executable and create checksum
         shell: pwsh
+        env:
+          BUILD_VERSION: ${{ steps.ver.outputs.version }}
         run: |
+          $info = (Get-Item TimeZoneChanger.exe).VersionInfo
+          $info | Format-List FileVersion, ProductVersion, ProductName
+          if ($info.ProductVersion -ne $env:BUILD_VERSION) {
+            throw "Expected ProductVersion '$env:BUILD_VERSION', got '$($info.ProductVersion)'"
+          }
           $hash = (Get-FileHash TimeZoneChanger.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  TimeZoneChanger.exe" | Out-File -Encoding ascii TimeZoneChanger.exe.sha256
           Get-Content TimeZoneChanger.exe.sha256
-          (Get-Item TimeZoneChanger.exe).VersionInfo | Format-List FileVersion, ProductName
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
@@ -58,6 +71,6 @@ jobs:
           body: |
             ## Download
             Download **TimeZoneChanger.exe** below and run it. No installer needed (requires Windows 10/11 with .NET Framework 4.8, which is built in).
-            The app asks for administrator rights (UAC) because changing the system time zone requires them.
+            Works without UAC on default Windows 10/11 systems, and automatically prompts for elevation only if your PC's policy restricts time zone changes.
 
             Verify the download (optional): compare `Get-FileHash TimeZoneChanger.exe` with `TimeZoneChanger.exe.sha256`.
